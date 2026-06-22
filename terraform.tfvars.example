@@ -1,0 +1,35 @@
+# ============================================================
+# Example variable values — copy to terraform.tfvars and edit
+# Do NOT commit terraform.tfvars to source control
+# ============================================================
+
+aws_region   = "us-east-1"
+project_name = "portfolio-eks"
+environment  = "dev"
+owner        = "platform-team"
+
+# --- VPC ---
+vpc_cidr             = "10.0.0.0/16"
+availability_zones   = ["us-east-1a", "us-east-1b", "us-east-1c"]
+public_subnet_cidrs  = ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
+private_subnet_cidrs = ["10.0.11.0/24", "10.0.12.0/24", "10.0.13.0/24"]
+enable_nat_gateway   = true
+single_nat_gateway   = true # Set to false in staging/production for HA
+
+# --- EKS ---
+kubernetes_version      = "1.29"
+endpoint_private_access = true
+endpoint_public_access  = true
+public_access_cidrs     = ["0.0.0.0/0"] # Restrict this to your office CIDR in production!
+
+node_groups = {
+  general = {
+    instance_types = ["m5.large"]
+    min_size       = 1
+    max_size       = 5
+    desired_size   = 2
+    disk_size_gb   = 50
+    labels         = { role = "general" }
+    taints         = []
+  }
+}
