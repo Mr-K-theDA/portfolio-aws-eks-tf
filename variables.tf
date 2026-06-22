@@ -136,3 +136,31 @@ variable "public_access_cidrs" {
   type        = list(string)
   default     = ["0.0.0.0/0"] # Restrict this in production!
 }
+
+# ============================================================
+# Add-ons Configuration
+# ============================================================
+
+variable "enable_aws_load_balancer_controller" {
+  description = "Install the AWS Load Balancer Controller for ALB/NLB Ingress support."
+  type        = bool
+  default     = true
+}
+
+variable "enable_cluster_autoscaler" {
+  description = "Install the Cluster Autoscaler to automatically right-size node groups."
+  type        = bool
+  default     = true
+}
+
+variable "enable_metrics_server" {
+  description = "Install the Metrics Server (required for kubectl top and HPA)."
+  type        = bool
+  default     = true
+}
+
+variable "enable_aws_ebs_csi_driver" {
+  description = "Install the AWS EBS CSI Driver for dynamic PersistentVolume provisioning."
+  type        = bool
+  default     = true
+}

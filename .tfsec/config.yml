@@ -1,0 +1,13 @@
+minimum_severity: MEDIUM
+
+exclude:
+  # NAT Gateway has a public IP by design — this is intentional
+  - aws-ec2-no-public-ip-subnet
+
+custom_checks: []
+
+include:
+  - general
+  - aws
+
+severity_overrides: {}

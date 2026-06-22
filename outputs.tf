@@ -52,3 +52,25 @@ output "node_group_role_arns" {
   description = "ARNs of the IAM roles attached to each managed node group."
   value       = module.eks.node_group_role_arns
 }
+
+# --- Add-ons Outputs ---
+
+output "aws_lbc_role_arn" {
+  description = "IAM role ARN for the AWS Load Balancer Controller (IRSA)."
+  value       = module.addons.aws_lbc_role_arn
+}
+
+output "cluster_autoscaler_role_arn" {
+  description = "IAM role ARN for the Cluster Autoscaler (IRSA)."
+  value       = module.addons.cluster_autoscaler_role_arn
+}
+
+output "ebs_csi_role_arn" {
+  description = "IAM role ARN for the EBS CSI Driver (IRSA)."
+  value       = module.addons.ebs_csi_role_arn
+}
+
+output "installed_addons" {
+  description = "Summary of which add-ons were installed."
+  value       = module.addons.installed_addons
+}

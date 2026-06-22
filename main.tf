@@ -40,3 +40,20 @@ module "eks" {
   endpoint_public_access  = var.endpoint_public_access
   public_access_cidrs     = var.public_access_cidrs
 }
+
+module "addons" {
+  source = "./modules/addons"
+
+  cluster_name           = module.eks.cluster_name
+  cluster_endpoint       = module.eks.cluster_endpoint
+  cluster_ca_certificate = module.eks.cluster_ca_certificate
+  oidc_provider_arn      = module.eks.oidc_provider_arn
+  oidc_provider_url      = module.eks.oidc_provider_url
+  aws_region             = var.aws_region
+  vpc_id                 = module.vpc.vpc_id
+
+  enable_aws_load_balancer_controller = var.enable_aws_load_balancer_controller
+  enable_cluster_autoscaler           = var.enable_cluster_autoscaler
+  enable_metrics_server               = var.enable_metrics_server
+  enable_aws_ebs_csi_driver           = var.enable_aws_ebs_csi_driver
+}

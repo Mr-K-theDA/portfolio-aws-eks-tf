@@ -1,0 +1,235 @@
+name: "Terraform CI"
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+# Prevent concurrent runs on the same branch to avoid state conflicts
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: "1.6.0"
+  AWS_REGION: "us-east-1"
+
+jobs:
+  # ============================================================
+  # Job 1: Static Analysis & Security Scan
+  # ============================================================
+  security:
+    name: "Security Scan (tfsec)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # For uploading SARIF results to GitHub Security tab
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run tfsec
+        uses: aquasecurity/tfsec-action@v1.0.3
+        with:
+          soft_fail: false
+          format: sarif
+          sarif_file: tfsec.sarif
+
+      - name: Upload SARIF results to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: tfsec.sarif
+
+  # ============================================================
+  # Job 2: Terraform Format Check
+  # ============================================================
+  fmt:
+    name: "Terraform Format"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Format Check
+        id: fmt
+        run: terraform fmt -recursive -check
+
+      - name: Post fmt result to PR
+        uses: actions/github-script@v7
+        if: github.event_name == 'pull_request' && failure()
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '❌ **`terraform fmt` failed.** Please run `terraform fmt -recursive` locally and push again.'
+            })
+
+  # ============================================================
+  # Job 3: Validate
+  # ============================================================
+  validate:
+    name: "Terraform Validate"
+    runs-on: ubuntu-latest
+    needs: fmt
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init (no backend)
+        id: init
+        run: terraform init -backend=false
+
+      - name: Terraform Validate
+        id: validate
+        run: terraform validate -no-color
+
+      - name: Post validate result to PR
+        uses: actions/github-script@v7
+        if: github.event_name == 'pull_request'
+        with:
+          script: |
+            const output = `#### 🔍 Terraform Validate \`${{ steps.validate.outcome }}\`
+            <details><summary>Validation Output</summary>
+
+            \`\`\`
+            ${{ steps.validate.outputs.stdout }}
+            \`\`\`
+
+            </details>
+
+            *Triggered by: @${{ github.actor }} — \`${{ github.event_name }}\`*`;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: output
+            })
+
+  # ============================================================
+  # Job 4: Terraform Plan (on PRs only — requires AWS creds)
+  # ============================================================
+  plan:
+    name: "Terraform Plan"
+    runs-on: ubuntu-latest
+    needs: [fmt, validate]
+    if: github.event_name == 'pull_request'
+    environment: plan # Uses the 'plan' GitHub Environment for OIDC trust
+
+    permissions:
+      contents: read
+      id-token: write  # Required for OIDC authentication with AWS
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init
+        id: init
+        run: terraform init
+
+      - name: Terraform Plan
+        id: plan
+        run: terraform plan -no-color -input=false -out=tfplan.binary
+        continue-on-error: true
+
+      - name: Convert plan to JSON (for review)
+        run: terraform show -json tfplan.binary > tfplan.json
+
+      - name: Post plan to PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const plan = `${{ steps.plan.outputs.stdout }}`;
+            const status = '${{ steps.plan.outcome }}';
+            const icon = status === 'success' ? '✅' : '❌';
+
+            const body = `#### ${icon} Terraform Plan \`${status}\`
+
+            <details><summary>Show Plan</summary>
+
+            \`\`\`hcl
+            ${plan.length > 60000 ? plan.substring(0, 60000) + '\n\n... [truncated — see CI logs for full output]' : plan}
+            \`\`\`
+
+            </details>
+
+            *Triggered by @${{ github.actor }} on \`${{ github.head_ref }}\`*`;
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: body
+            });
+
+            if (status === 'failure') {
+              core.setFailed('Terraform plan failed.');
+            }
+
+  # ============================================================
+  # Job 5: Terraform Apply (on push to main only)
+  # ============================================================
+  apply:
+    name: "Terraform Apply"
+    runs-on: ubuntu-latest
+    needs: [security, validate]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: production # Requires manual approval in GitHub Environments
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve -input=false
